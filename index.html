@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TaskFlow — a simple Kanban board</title>
+    <style>
+      :root {
+        --bg: #0f1115; --panel: #191c22; --card: #21252e; --text: #e7e9ee;
+        --muted: #8b93a1; --accent: #4f8cff; --border: #2a2f3a;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg);
+             color: var(--text); }
+      header { padding: 20px 24px; }
+      h1 { margin: 0; font-size: 24px; }
+      p.sub { margin: 4px 0 0; color: var(--muted); }
+      .board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px;
+               padding: 0 24px 24px; }
+      @media (max-width: 720px) { .board { grid-template-columns: 1fr; } }
+      .column { background: var(--panel); border: 1px solid var(--border);
+                border-radius: 12px; padding: 12px; min-height: 200px; }
+      .column h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .05em;
+                   color: var(--muted); margin: 4px 0 12px; }
+      .column.drag-over { outline: 2px dashed var(--accent); outline-offset: -4px; }
+      .card { background: var(--card); border: 1px solid var(--border);
+              border-radius: 8px; padding: 10px 12px; margin-bottom: 8px;
+              cursor: grab; display: flex; justify-content: space-between; gap: 8px; }
+      .card.dragging { opacity: .4; }
+      .card button { background: none; border: none; color: var(--muted);
+                     cursor: pointer; font-size: 16px; line-height: 1; }
+      .add { display: flex; gap: 6px; margin-top: 8px; }
+      .add input { flex: 1; padding: 8px; border-radius: 6px; border: 1px solid var(--border);
+                   background: var(--bg); color: var(--text); }
+      .add button { background: var(--accent); border: none; color: white;
+                    border-radius: 6px; padding: 8px 12px; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>🗂️ TaskFlow</h1>
+      <p class="sub">Drag cards between columns. Everything saves to your browser.</p>
+    </header>
+    <div class="board" id="board"></div>
+
+    <script>
+      const COLUMNS = [
+        { id: "todo", title: "To do" },
+        { id: "doing", title: "In progress" },
+        { id: "done", title: "Done" },
+      ];
+
+      // State: { todo: [{id,text}], doing: [...], done: [...] }
+      const load = () =>
+        JSON.parse(localStorage.getItem("taskflow") || "null") || {
+          todo: [{ id: uid(), text: "Try dragging me →" }],
+          doing: [],
+          done: [],
+        };
+      const save = (s) => localStorage.setItem("taskflow", JSON.stringify(s));
+      function uid() { return Math.random().toString(36).slice(2, 9); }
+
+      let state = load();
+
+      function render() {
+        const board = document.getElementById("board");
+        board.innerHTML = "";
+        for (const col of COLUMNS) {
+          const el = document.createElement("div");
+          el.className = "column";
+          el.dataset.col = col.id;
+          el.innerHTML = `<h2>${col.title}</h2>`;
+
+          for (const card of state[col.id]) {
+            const c = document.createElement("div");
+            c.className = "card";
+            c.draggable = true;
+            c.dataset.id = card.id;
+            c.innerHTML = `<span>${escapeHtml(card.text)}</span><button title="Delete">×</button>`;
+            c.querySelector("button").onclick = () => remove(col.id, card.id);
+            c.addEventListener("dragstart", () => {
+              c.classList.add("dragging");
+              dragged = { col: col.id, id: card.id };
+            });
+            c.addEventListener("dragend", () => c.classList.remove("dragging"));
+            el.appendChild(c);
+          }
+
+          const add = document.createElement("div");
+          add.className = "add";
+          add.innerHTML = `<input placeholder="Add a task…" /><button>Add</button>`;
+          const input = add.querySelector("input");
+          const addCard = () => {
+            const text = input.value.trim();
+            if (!text) return;
+            state[col.id].push({ id: uid(), text });
+            input.value = "";
+            persist();
+          };
+          add.querySelector("button").onclick = addCard;
+          input.addEventListener("keydown", (e) => e.key === "Enter" && addCard());
+          el.appendChild(add);
+
+          el.addEventListener("dragover", (e) => {
+            e.preventDefault();
+            el.classList.add("drag-over");
+          });
+          el.addEventListener("dragleave", () => el.classList.remove("drag-over"));
+          el.addEventListener("drop", (e) => {
+            e.preventDefault();
+            el.classList.remove("drag-over");
+            move(dragged, col.id);
+          });
+
+          board.appendChild(el);
+        }
+      }
+
+      let dragged = null;
+      function move(from, toCol) {
+        if (!from || from.col === toCol) return;
+        const idx = state[from.col].findIndex((c) => c.id === from.id);
+        if (idx === -1) return;
+        const [card] = state[from.col].splice(idx, 1);
+        state[toCol].push(card);
+        persist();
+      }
+      function remove(col, id) {
+        state[col] = state[col].filter((c) => c.id !== id);
+        persist();
+      }
+      function persist() { save(state); render(); }
+      function escapeHtml(s) {
+        return s.replace(/[&<>"']/g, (c) =>
+          ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
+        );
+      }
+
+      render();
+    </script>
+  </body>
+</html>
